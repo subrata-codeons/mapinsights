@@ -792,4 +792,6 @@ typedef bam_header_t bam_hdr_t;
 #define bam_hdr_write(fp, h) bam_header_write(fp, h)
 #define bam_hdr_destroy(fp) bam_header_destroy(fp)
 
+long long int getseqcount(char *file_name);
+
 #endif
