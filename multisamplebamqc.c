@@ -1,12 +1,18 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "bam.h"
 
 void multisamplebamqc_help()
  {
    fprintf(stderr, "\n");
-   fprintf(stderr, "Usage: mapinsights multisample-bamqc -i folder_path.list\n\n");
+   fprintf(stderr, "Usage: mapinsights multisample-bamqc -i folder_path.list [-w width] [-H height]\n\n");
+   fprintf(stderr, "Options:\n");
+   fprintf(stderr, "  -i FILE    Two-column tab-separated file: <sample_id>\\t<bamqc_output_folder>\n");
+   fprintf(stderr, "  -w FLOAT   PDF width in inches (default: 10)\n");
+   fprintf(stderr, "  -H FLOAT   PDF height in inches (default: 8)\n");
+   fprintf(stderr, "  -h         Show this help message\n\n");
    fprintf(stderr, "About input file structure:\n");
    fprintf(stderr, "folder_path.list file containing a list of bamqc output folder path, one per line.\n\n");
    fprintf(stderr, "There are two tab separated columns in the input file (folder_path.list), \n");
@@ -17,13 +23,13 @@ void multisamplebamqc_help()
    fprintf(stderr, " [  .	       .                                      ]\n");
    fprintf(stderr, " [  .	       .                                      ]\n");
    fprintf(stderr, " [sampleN	path_to_bamqc_output_folder_of_sampleN]\n");
-   //fprintf(stderr, "	-o output_prefix\n");
    fprintf(stderr, "\n");
-   //return 1;
  }
 
 typedef struct {
  char *input_file;
+ double pdf_width;
+ double pdf_height;
 } pramtr;
 
 int main_multisamplebamqc(int argc,char *argv[])
@@ -32,23 +38,28 @@ int main_multisamplebamqc(int argc,char *argv[])
       FILE *fp1, *fp2;
    FILE *fp1_t, *fp1_p, *fp2_t, *fp2_p, *fp3_t, *fp3_p;
    FILE *fp4_t, *fp4_p, *fp5_t, *fp5_p, *fp6_t, *fp6_p;
-   int i, j, n;
-   char ch, sam_id[1024], pth[5000], fl_pth[5100];
+   int i, j, n, line_no = 0;
+   char ch, line_buf[6144], sam_id[1024], pth[5000], fl_pth[5100];
    char col1[1000][100], col2[1000][100], outfn[500];
    float column2[12];
    
    pramtr *pmtr = calloc(1, sizeof(pramtr));
+   pmtr->pdf_width = 10.0;
+   pmtr->pdf_height = 8.0;
    
-   while ((n = getopt(argc, argv, "i:h")) >= 0) {
+   while ((n = getopt(argc, argv, "i:w:H:h")) >= 0) {
 		switch (n) {
-			 case 'i': pmtr->input_file = optarg; break; // Input bam file
-			 //case 'o': prmtr->out_file = optarg; break;
+			 case 'i': pmtr->input_file = optarg; break; // Input sample list
+			 case 'w': pmtr->pdf_width = atof(optarg); break;
+			 case 'H': pmtr->pdf_height = atof(optarg); break;
 			 case 'h': multisamplebamqc_help(); return 1; break;
                         }
 	}
-	if (argc == 1 || optind-1 == argc) {multisamplebamqc_help(); return 1;}
+	if (argc == 1 || !pmtr->input_file) {multisamplebamqc_help(); return 1;}
+   if (pmtr->pdf_width <= 0) pmtr->pdf_width = 10.0;
+   if (pmtr->pdf_height <= 0) pmtr->pdf_height = 8.0;
    
-   if(access(pmtr->input_file, F_OK) == -1) {printf("Input file does not exist.\n"); return 1;}
+   if(access(pmtr->input_file, F_OK) == -1) {fprintf(stderr, "Error: Input file '%s' does not exist.\n", pmtr->input_file); return 1;}
    
    fp1 = fopen(pmtr->input_file, "r");
    fp1_t = fopen("GC-content_temp.txt", "w");
@@ -69,23 +80,26 @@ int main_multisamplebamqc(int argc,char *argv[])
    fprintf(fp4_p,"A	B	samples\n");
    fprintf(fp5_p,"A	B	samples\n");
    fprintf(fp6_p,"A	B	samples\n");
-   while((ch=fgetc(fp1)) != EOF)
+   while(fgets(line_buf, sizeof(line_buf), fp1) != NULL)
    {
-    //printf("I am in\n");
-    i=0;
-    sam_id[i]=ch; i++;
-    while(((ch=fgetc(fp1)) != '\t'))
-    {
-      sam_id[i]=ch; i++;
+    line_no++;
+    size_t len = strlen(line_buf);
+    while (len > 0 && (line_buf[len - 1] == '\n' || line_buf[len - 1] == '\r')) {
+      line_buf[--len] = '\0';
     }
-    sam_id[i]='\0';
-    //printf("I am in\n");
-    i=0;
-    while(((ch=fgetc(fp1)) != '\n'))
-    {
-      pth[i]=ch; i++;
+    if (len == 0) continue;
+
+    char *tab = strchr(line_buf, '\t');
+    if (!tab || tab == line_buf || *(tab + 1) == '\0') {
+      fprintf(stderr, "Error: line %d in '%s' must have two tab-separated columns (<sample_id>\\t<bamqc_folder>).\n", line_no, pmtr->input_file);
+      fclose(fp1);
+      return 1;
     }
-    pth[i]='\0';
+    *tab = '\0';
+    strncpy(sam_id, line_buf, sizeof(sam_id) - 1);
+    sam_id[sizeof(sam_id) - 1] = '\0';
+    strncpy(pth, tab + 1, sizeof(pth) - 1);
+    pth[sizeof(pth) - 1] = '\0';
     
     printf("%s	%s\n",sam_id, pth);
     //printf("Level1\n");
@@ -358,118 +372,79 @@ int main_multisamplebamqc(int argc,char *argv[])
    
    fp1 = fopen("mapinsights_multisample_bamqc_v1.r","w");
    fprintf(fp1,"library(\"ggplot2\")\n");
-fprintf(fp1,"library(\"ggdendro\")\n");
-fprintf(fp1,"library(\"gridExtra\")\n");
-fprintf(fp1,"tbl <- read.table(\"GC-content_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"GC-content_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
+   fprintf(fp1,"library(\"ggdendro\")\n");
+   fprintf(fp1,"library(\"gridExtra\")\n");
+   fprintf(fp1,"safe_cluster_and_plot <- function(tbl, plt, dg2, order_file, cluster_title) {\n");
+   fprintf(fp1,"  if (length(unique(plt$samples)) > 20) {\n");
+   fprintf(fp1,"    dg2 <- dg2 + theme(legend.position = \"none\")\n");
+   fprintf(fp1,"  }\n");
+   fprintf(fp1,"  mat <- as.matrix(tbl)\n");
+   fprintf(fp1,"  mat[!is.finite(mat)] <- NA\n");
+   fprintf(fp1,"  bad_rows <- apply(mat, 1, function(r) all(is.na(r)))\n");
+   fprintf(fp1,"  if (any(bad_rows)) {\n");
+   fprintf(fp1,"    warning(sprintf(\"Excluding sample(s) with all-NA values from %%s: %%s\", cluster_title, paste(rownames(mat)[bad_rows], collapse=\", \")))\n");
+   fprintf(fp1,"    mat <- mat[!bad_rows, , drop=FALSE]\n");
+   fprintf(fp1,"  }\n");
+   fprintf(fp1,"  if (nrow(mat) >= 2) {\n");
+   fprintf(fp1,"    d <- suppressWarnings(dist(mat, method = \"euclidean\"))\n");
+   fprintf(fp1,"    if (any(!is.finite(d))) {\n");
+   fprintf(fp1,"      dmat <- as.matrix(d)\n");
+   fprintf(fp1,"      keep <- rowSums(!is.finite(dmat)) == 0\n");
+   fprintf(fp1,"      if (any(!keep)) {\n");
+   fprintf(fp1,"        warning(sprintf(\"Excluding sample(s) causing NA distances in %%s: %%s\", cluster_title, paste(rownames(mat)[!keep], collapse=\", \")))\n");
+   fprintf(fp1,"        mat <- mat[keep, , drop=FALSE]\n");
+   fprintf(fp1,"      }\n");
+   fprintf(fp1,"      if (nrow(mat) >= 2) d <- dist(mat, method = \"euclidean\")\n");
+   fprintf(fp1,"    }\n");
+   fprintf(fp1,"  }\n");
+   fprintf(fp1,"  gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
+   fprintf(fp1,"  if (nrow(mat) >= 2 && all(is.finite(d))) {\n");
+   fprintf(fp1,"    hc <- hclust(d, method = \"ward.D\")\n");
+   fprintf(fp1,"    write.table(hc$labels[hc$order], file = order_file, row.names=FALSE, col.names=FALSE, sep=\"\\t\", quote = FALSE)\n");
+   fprintf(fp1,"    dg1 <- ggdendrogram(hc) + ggtitle(cluster_title)\n");
+   fprintf(fp1,"    gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
+   fprintf(fp1,"    grid.arrange(gg2, gg1)\n");
+   fprintf(fp1,"  } else {\n");
+   fprintf(fp1,"    warning(sprintf(\"Skipping dendrogram for %%s: fewer than 2 valid samples after excluding NA distances.\", cluster_title))\n");
+   fprintf(fp1,"    grid.arrange(gg2)\n");
+   fprintf(fp1,"  }\n");
+   fprintf(fp1,"}\n");
+   fprintf(fp1,"pdf(\"Mulit-sample_bamqc_output.pdf\", width=%.2f, height=%.2f)\n", pmtr->pdf_width, pmtr->pdf_height);
 
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on GC-content distribution\")\n");
+   fprintf(fp1,"tbl <- read.table(\"GC-content_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
+   fprintf(fp1,"plt <- read.table(\"GC-content_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_line(aes(color = samples)) + xlab(\"GC content (%%)\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - GC-content distribution\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"GC-content_sample-clustering-order.txt\", \"Clustering based on GC-content distribution\")\n");
 
-fprintf(fp1,"plt <- read.table(\"GC-content_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
+   fprintf(fp1,"tbl <- read.table(\"I-Size_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
+   fprintf(fp1,"plt <- read.table(\"I-Size_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_line(aes(color = samples)) + xlab(\"insert size (bp)\") + ylab(\"number of reads\") + ggtitle(\"All samples - insert-size distribution\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"Insert-size_sample-clustering-order.txt\", \"Clustering based on insert-size distribution\")\n");
 
-fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_line(aes(color = samples)) + xlab(\"GC content (%%)\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - GC-content distribution\")\n");
+   fprintf(fp1,"tbl <- read.table(\"MapQ_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
+   fprintf(fp1,"plt <- read.table(\"MapQ_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_bar(stat=\"identity\", position = \"dodge\", aes(color = samples)) + xlab(\"mapping quality bin\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - mapping-quality distribution\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"Mapping-quality_sample-clustering-order.txt\", \"Clustering based on mapping-quality distribution\")\n");
 
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-fprintf(fp1,"pdf(\"Mulit-sample_bamqc_output.pdf\")\n");
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
+   fprintf(fp1,"tbl <- read.table(\"Mismatch-content_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
+   fprintf(fp1,"plt <- read.table(\"Mismatch-content_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"mmodr <- c(\"1\",\"2\",\"3\",\"4\",\">=5\")\n");
+   fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_bar(stat=\"identity\", position = \"dodge\", aes(color = samples)) + scale_x_discrete(limits = mmodr) + xlab(\"mismatch counts\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - mismatch-content distribution\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"Mismatch-content_sample-clustering-order.txt\", \"Clustering based on mismatch-content distribution\")\n");
 
+   fprintf(fp1,"tbl <- read.table(\"Substitution-categories_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
+   fprintf(fp1,"plt <- read.table(\"Substitution-categories_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"morder <- c(\"C>T\",\"G>A\",\"A>G\",\"T>C\",\"A>C\",\"T>G\",\"C>A\",\"G>T\",\"A>T\",\"T>A\",\"C>G\",\"G>C\")\n");
+   fprintf(fp1,"dg2 <- ggplot(plt, aes(x=A, y=B)) + geom_boxplot(fill='orange', color=\"gray30\") + geom_jitter(position=position_jitter(0.2)) + scale_x_discrete(limits = morder) + xlab(\"change\") + ylab(\"change(%%)\") + ggtitle(\"All samples - distribution of substitution-categories\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"Substitution-categories_sample-clustering-order.txt\", \"Clustering based on distribution of substitution-categories\")\n");
 
+   fprintf(fp1,"tbl <- read.table(\"Cycle_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1, col.names = paste0(\"V\",seq_len(max(count.fields(\"Cycle_temp.txt\", sep = \"\\t\")))), fill = TRUE)\n");
+   fprintf(fp1,"plt <- read.table(\"Cycle_temp-plot.txt\", header = TRUE, sep = \"\\t\")\n");
+   fprintf(fp1,"plt$A <- factor(plt$A, levels = unique(plt$A))\n");
+   fprintf(fp1,"dg2 <- ggplot(plt, aes(x=A, y=B)) + geom_boxplot(fill='deepskyblue1') + theme(axis.text.x = element_text(angle = 90)) + xlab(\"read position (bp)\") + ylab(\"reads having mismatches (%%)\") + ggtitle(\"All samples - distribution of per-cycle substitution rate\")\n");
+   fprintf(fp1,"safe_cluster_and_plot(tbl, plt, dg2, \"Per-cycle_sample-clustering-order.txt\", \"Clustering based on per-cycle substitution rate\")\n");
 
-
-fprintf(fp1,"tbl <- read.table(\"I-Size_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"Insert-size_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
-
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on insert-size distribution\")\n");
-
-fprintf(fp1,"plt <- read.table(\"I-Size_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
-
-fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_line(aes(color = samples)) + xlab(\"insert size (bp)\") + ylab(\"number of reads\") + ggtitle(\"All samples - insert-size distribution\")\n");
-
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
-
-
-
-
-fprintf(fp1,"tbl <- read.table(\"MapQ_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"Mapping-quality_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
-
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on mapping-quality distribution\")\n");
-
-fprintf(fp1,"plt <- read.table(\"MapQ_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
-fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_bar(stat=\"identity\", position = \"dodge\", aes(color = samples)) + xlab(\"mapping quality bin\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - mapping-quality distribution\")\n");
-
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
-
-
-
-
-fprintf(fp1,"tbl <- read.table(\"Mismatch-content_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"Mismatch-content_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
-
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on mismatch-content distribution\")\n");
-
-fprintf(fp1,"plt <- read.table(\"Mismatch-content_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
-fprintf(fp1,"mmodr <- c(\"1\",\"2\",\"3\",\"4\",\">=5\")\n");
-
-fprintf(fp1,"dg2 <- ggplot(data=plt, aes(x=A, y=B, group=samples)) + geom_bar(stat=\"identity\", position = \"dodge\", aes(color = samples)) + scale_x_discrete(limits = mmodr) + xlab(\"mismatch counts\") + ylab(\"reads(%%)\") + ggtitle(\"All samples - mismatch-content distribution\")\n");
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
-
-
-
-fprintf(fp1,"tbl <- read.table(\"Substitution-categories_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"Substitution-categories_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
-
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on distribution of substitution-categories\")\n");
-
-fprintf(fp1,"plt <- read.table(\"Substitution-categories_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
-fprintf(fp1,"morder <- c(\"C>T\",\"G>A\",\"A>G\",\"T>C\",\"A>C\",\"T>G\",\"C>A\",\"G>T\",\"A>T\",\"T>A\",\"C>G\",\"G>C\")\n");
-
-fprintf(fp1,"dg2 <- ggplot(plt, aes(x=A, y=B)) + geom_boxplot(fill='orange', color=\"gray30\") + geom_jitter(position=position_jitter(0.2)) + scale_x_discrete(limits = morder) + xlab(\"change\") + ylab(\"change(%%)\") + ggtitle(\"All samples - distribution of substitution-categories\")\n");
-
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
-
-
-
-fprintf(fp1,"tbl <- read.table(\"Cycle_temp.txt\", header = FALSE, sep = \"\\t\", row.names=1, col.names = paste0(\"V\",seq_len(max(count.fields(\"Cycle_temp.txt\", sep = \"\t\")))), fill = TRUE)\n");
-fprintf(fp1,"d <- dist(tbl, method = \"euclidean\")\n");
-fprintf(fp1,"hc <- hclust(d, method = \"ward.D\")\n");
-fprintf(fp1,"write.table(hc$labels[hc$order], file = \"Per-cycle_sample-clustering-order.txt\", row.names=FALSE, col.names=FALSE, sep=\"\t\", quote = FALSE)\n");
-
-fprintf(fp1,"dg1 <- ggdendrogram(hc) + ggtitle(\"Clustering based on per-cycle substitution rate\")\n");
-
-fprintf(fp1,"plt <- read.table(\"Cycle_temp-plot.txt\", header = TRUE, sep = \"\t\")\n");
-fprintf(fp1,"plt$A <- factor(plt$A, levels = unique(plt$A))\n");
-
-fprintf(fp1,"dg2 <- ggplot(plt, aes(x=A, y=B)) + geom_boxplot(fill='deepskyblue1') + theme(axis.text.x = element_text(angle = 90)) + xlab(\"read position (bp)\") + ylab(\"reads having mismatches (%%)\") + ggtitle(\"All samples - distribution of per-cycle substitution rate\")\n");
-fprintf(fp1,"gg1 <- ggplot_gtable(ggplot_build(dg1))\n");
-fprintf(fp1,"gg2 <- ggplot_gtable(ggplot_build(dg2))\n");
-
-fprintf(fp1,"grid.arrange(gg2, gg1)\n");
-
-fprintf(fp1,"dev.off()\n");
+   fprintf(fp1,"dev.off()\n");
 
 fclose(fp1);
       int systemRet = system("R CMD BATCH mapinsights_multisample_bamqc_v1.r");
