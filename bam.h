@@ -68,6 +68,8 @@ typedef gzFile bamFile;
 #define bam_close(fp) gzclose(fp)
 #define bam_read(fp, buf, size) gzread(fp, buf, size)
 /* no bam_write/bam_tell/bam_seek() here */
+long long int getseqcount(char *file_name);
+
 #endif
 
 /*! @typedef
@@ -277,6 +279,8 @@ typedef struct __bam_iter_t *bam_iter_t;
   @discussion x will be modified.
  */
 #define kroundup32(x) (--(x), (x)|=(x)>>1, (x)|=(x)>>2, (x)|=(x)>>4, (x)|=(x)>>8, (x)|=(x)>>16, ++(x))
+long long int getseqcount(char *file_name);
+
 #endif
 
 /*!
@@ -303,6 +307,8 @@ extern char bam_nt16_nt4_table[];
 
 #ifdef __cplusplus
 extern "C" {
+long long int getseqcount(char *file_name);
+
 #endif
 
 	/*********************
@@ -714,6 +720,8 @@ extern "C" {
 
 #ifdef __cplusplus
 }
+long long int getseqcount(char *file_name);
+
 #endif
 
 /*!
@@ -791,5 +799,7 @@ typedef bam_header_t bam_hdr_t;
 #define bam_hdr_read(fp) bam_header_read(fp)
 #define bam_hdr_write(fp, h) bam_header_write(fp, h)
 #define bam_hdr_destroy(fp) bam_header_destroy(fp)
+
+long long int getseqcount(char *file_name);
 
 #endif
